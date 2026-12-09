@@ -1,8 +1,8 @@
 # Spyret library and IDE ownership
 
-Spyret now supplies the reusable browser integration. A Drive-imported native
-module can install its own CPO display adapter; the IDE does **not** need a
-Spytial-specific output branch. See [library setup](BROWSER_LIBRARY.md).
+The standalone Spyret library runs in CPO through Pyret's import machinery.
+Spyret-IDE owns the editor, its upstream Pyret compiler pin, and deployment.
+See [library setup](BROWSER_LIBRARY.md).
 
 | Functionality | Owner |
 | --- | --- |
@@ -12,27 +12,31 @@ Spytial-specific output branch. See [library setup](BROWSER_LIBRARY.md).
 | Evaluator/layout setup, opaque handles, source preview and views | Spyret browser entry |
 | CPO renderer compatibility code | Spyret, isolated in `registerCpoOutput` |
 | Layout semantics, parsing, solving, graph controls and diagnostics | Core |
-| Source selection, YAML source writeback, undo and keyboard shortcuts | IDE |
-| Builtin aliases and package/asset delivery for existing programs | IDE build configuration |
+| Editor, compiler packaging, output pane and deployment | Spyret-IDE |
 
-In the separate companion IDE change, the `spytial` builtin becomes a small
-forwarding wrapper around
-`spyret/browser`. `spytial-rules` is a build-time copy of the generated Pyret
-module. Its old `spytial-view` module and Spytial branch in `output-ui` are removed.
-Existing `SP.diagram(value, yaml)` and `_output` methods continue to work; new
-programs can use `SP.diagram(value)` and typed rules.
+## IDE with the standalone library
 
-Stock CPO can instead load `spyret/pyret-module` through its existing `gdrive-js`
-locator, optionally hidden behind one URL-imported `.arr` wrapper. No new native
-URL locator or IDE plugin is required for that route. Drive hosting/access is a
-separate deployment step.
+The import-based IDE starts with upstream Pyret and loads visualization when a
+program imports Spyret. A Pyret program uses the same published wrapper that a
+maintainer distributes for CPO. The wrapper bundles the typed Pyret rules and
+imports the matching native JavaScript module from Drive. That module registers
+its renderer with CPO and loads the pinned Core browser asset on demand.
 
-The companion IDE change consumes a lockfile-verified vendored Spyret 0.2.0 package
-archive, so this coordinated change builds without an unpublished registry
-version or a sibling source checkout. Once 0.2.0 is published, replace that
-archive dependency with the exact npm version and regenerate the copied assets;
-no runtime code needs to change.
+## IDE with the earlier builtin
 
-Future work should focus on an upstream public display-registration and
-cancellation API, deployment/Drive-access testing, and optional source-editor
-integration. The existing private CPO adapter remains a compatibility dependency.
+The [IDE revision that shipped the builtin](https://github.com/sidprasad/spyret-ide/blob/b34b914efc3ad6682abe289fadf7bc52ab1b31a6/README.md#spytial-diagrams)
+provides `import spytial` through its own `src/web/js/trove/spytial.js`. The
+compiler bundles that file into `cpo-main.jarr.js`. The IDE also copies
+`spyret/global` from the locked npm package `spyret@0.1.1` to
+`spytial-pyret-capture.js` for Pyret value conversion and loads Core 6.3.2 from
+a CDN. The IDE's display code and YAML editor belong to that release of the IDE.
+
+To move a program to the import-based IDE, replace `import spytial as SP` with
+the maintainer's versioned Spyret import using the same alias. An explicit
+`SP.diagram(value, yaml)` still accepts a YAML string. The standalone library
+also supports `SP.diagram(value)` and typed rules. Edit explicit YAML in
+the Pyret source.
+
+The IDE uses its own pinned upstream Pyret submodule. The standalone package
+and the IDE build can each be developed without checking out the other repo
+or Spytial Core.
