@@ -120,10 +120,10 @@ REIFY_SEED=2 npm run test:pbt -- /path/to/pyret-lang/lang
 
 CI pins upstream revision `6e62dcda5298606aa0abe66a372c4eb17a38db85`.
 The unit suite includes 2,000 generated graphs across two seeds. Each upstream
-PBT job compiles actual Pyret programs: fixed value/constructor cases, 100
-generated values and 20 generated datatype declarations. Producer and decoder
-run in separate processes; reconstruction receives only JSON snapshots. Actual
-Pyret check blocks compare inspection strings. No browser or IDE is involved.
+PBT job compiles actual Pyret programs with fixed cases, 12 generated cases
+per construct family, 100 mixed values, and 20 generated datatype declarations.
+The decoder receives only JSON snapshots, and Pyret check blocks compare
+inspection strings. See the [reification contract and test coverage](docs/PYRET_RELATIONALIZATION.md#reification-contract).
 
 CommonJS and ES modules import `spyret`. The `spyret/global` export is the
 headless API packaged as `dist/spyret.global.js` and exposed as `window.Spyret`.

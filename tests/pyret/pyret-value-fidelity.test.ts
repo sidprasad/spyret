@@ -208,6 +208,14 @@ describe('tuple and raw-array positions and multiplicity (#594)', () => {
     expect(() => replit(serialize(b).datum, 'opaque-0')).toThrow(/Cyclic Pyret containers/);
   });
 
+  it('generated tuples retain their kind and every position independently of relation order', () => {
+    const items = fc.array(fc.oneof(fc.integer(), fc.string(), fc.boolean()), { maxLength: 8 });
+    fc.assert(fc.property(items, values => {
+      const { datum, rootId } = serialize(tuple(...values));
+      expect(reifyToValue(datum, rootId)).toEqual(tuple(...values));
+    }), { numRuns: 100, seed: 594 });
+  });
+
   it('bounded generated arrays retain every position independently of relation order', () => {
     fc.assert(fc.property(fc.array(fc.array(fc.integer({ min: -2, max: 2 }), { maxLength: 6 }), { maxLength: 5 }), rows => {
       const { datum } = serialize(rows);
