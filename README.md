@@ -13,6 +13,11 @@ Pyret rules or raw YAML; values without hooks return `[]`. The JavaScript API
 runs without an IDE, and the browser library lets Pyret programs display diagrams
 in CPO through an import.
 
+Spyret owns the Pyret integration. Spytial Core owns layout semantics, queries,
+solving, and graph rendering. [Spyret-IDE](https://github.com/sidprasad/spyret-ide)
+is a separate Pyret editor and host. See the [integration and version
+history](docs/IDE_MIGRATION.md) for the two import forms.
+
 ## JavaScript
 
 ```sh
@@ -87,16 +92,13 @@ supports CPO; other browser hosts need an adapter. No changes to CPO itself are
 required, although the library uses private CPO display APIs. See the
 [hosting and import guide](docs/BROWSER_LIBRARY.md) for details about published imports.
 
-Spyret owns Pyret adaptation and display integration; Core owns layout semantics
-and graph rendering. Spyret-IDE can consume this library through a small wrapper;
-its migration is a [separate companion change](docs/IDE_MIGRATION.md).
-
 ## Development
 
 Requires Node 22 or later. The development dependency on released Core 6.5.1
-provides its public interface types and tests layout/query compatibility.
-Published Spyret builds include those type declarations and have no Core runtime
-dependency.
+provides its public interface types and tests layout/query compatibility. The
+headless entry includes the types and runs without a Core runtime. Normal
+development starts with this checkout and npm. The upstream-runtime tests
+described below also need an official Pyret checkout.
 
 ```sh
 npm ci
@@ -123,14 +125,14 @@ generated values and 20 generated datatype declarations. Producer and decoder
 run in separate processes; reconstruction receives only JSON snapshots. Actual
 Pyret check blocks compare inspection strings. No browser or IDE is involved.
 
-CommonJS and ES modules import `spyret`. The browser bundle is
-`dist/spyret.global.js`, which defines `Spyret`.
+CommonJS and ES modules import `spyret`. The `spyret/global` export is the
+headless API packaged as `dist/spyret.global.js` and exposed as `window.Spyret`.
+Use `spyret/browser` for browser host integration or `spyret/pyret-module` for
+the native module imported by Pyret.
 
 ## npm releases
 
-Published builds contain Spyret's adapter and bundled interface declarations.
-The standalone browser module loads Core 6.5.1; headless consumers do not need
-a Core runtime.
+The standalone browser module loads the release's pinned Core bundle on demand.
 `npm run test:package` verifies the actual tarball in an isolated consumer.
 Version tags trigger the unit/package suite and both upstream PBT seeds before
 publishing to npm and GitHub. To prepare the latest release for Google Drive,

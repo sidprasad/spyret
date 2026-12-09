@@ -5,6 +5,10 @@ views and CPO display registration. Core still owns the layout language, solver
 and graph component. The default JavaScript entry remains headless; browser
 integration is a separate `spyret/browser` entry.
 
+This guide covers the standalone library. For how this relates to the IDE's
+earlier `import spytial` builtin, see [IDE integration and version
+history](IDE_MIGRATION.md).
+
 ## Import a published version in CPO
 
 A maintainer runs `npm run release:drive` and follows the
@@ -37,8 +41,8 @@ import gdrive-js("spyret.js", "YOUR_DRIVE_FILE_ID") as Spyret
 Spyret.diagram([list: 1, 2, 3])
 ```
 
-The file bundles Spyret's browser implementation. It loads pinned Core 6.5.1
-from jsDelivr when first used, unless the page already supplies Core. No Spyret
+The file bundles Spyret's browser implementation. It loads the release's pinned
+Core bundle from jsDelivr when first used, unless the page already supplies Core. No Spyret
 scripts, builtin registration, or Spytial-specific renderer need to be added to
 CPO. CPO's Drive access/authentication requirements still apply.
 
