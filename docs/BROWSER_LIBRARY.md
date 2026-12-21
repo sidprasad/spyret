@@ -1,13 +1,8 @@
 # Using Spyret as a Pyret library
 
-Spyret owns the rule API, hook collection, Pyret adaptation, layout setup, diagram
-views and CPO display registration. Core still owns the layout language, solver
-and graph component. The default JavaScript entry remains headless; browser
-integration is a separate `spyret/browser` entry.
-
-This guide covers the standalone library. For how this relates to the IDE's
-earlier `import spytial` builtin, see [IDE integration and version
-history](IDE_MIGRATION.md).
+Spyret turns Pyret values and layout rules into diagrams in code.pyret.org
+(CPO). Spytial Core computes the layout and draws the graph. If your program
+uses the earlier `import spytial` builtin, see [IDE migration](IDE_MIGRATION.md).
 
 ## Import a published version in CPO
 
@@ -41,10 +36,10 @@ import gdrive-js("spyret.js", "YOUR_DRIVE_FILE_ID") as Spyret
 Spyret.diagram([list: 1, 2, 3])
 ```
 
-The file bundles Spyret's browser implementation. It loads the release's pinned
-Core bundle from jsDelivr when first used, unless the page already supplies Core. No Spyret
-scripts, builtin registration, or Spytial-specific renderer need to be added to
-CPO. CPO's Drive access/authentication requirements still apply.
+The npm export `spyret/pyret-module` points to this native JavaScript file.
+It loads the release's pinned Core bundle from jsDelivr on first use unless
+the page already supplies Core. The module registers its own renderer in CPO.
+CPO's Drive access requirements still apply.
 
 `js-file("path/to/spyret")` loads the same native file in browser hosts with a
 filesystem bridge. Pyret's plain `url(...)` loader parses Pyret source, so it
@@ -73,6 +68,10 @@ component; failed graph rendering produces a visible message. The diagram view
 does not display reconstructed source text.
 
 ## Host and compatibility boundary
+
+For headless use, import `spyret` from CommonJS or ES modules, or load
+`spyret/global` as a script to expose `window.Spyret`. These entry points
+run without a Core runtime.
 
 JavaScript browser hosts can use `createPyretModule(runtime, host)` from
 `spyret/browser`. A host provides a document, Core provider, and
