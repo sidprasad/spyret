@@ -161,9 +161,16 @@ describe('string dictionary fidelity (#598)', () => {
     expect(() => decode(type)).toThrow(/Malformed Pyret dictionary entry/);
   });
 
-  it('generated exact key/value pairs retain their pairing and order', () => {
+  it.each([
+    ['immutable', false, false],
+    ['mutable', true, false],
+    ['sealed', true, true],
+  ] as const)('generated %s dictionaries retain their entries, order, and state', (_kind, mutable, sealed) => {
     fc.assert(fc.property(fc.uniqueArray(fc.tuple(fc.string(), fc.integer()), { selector: e => e[0], maxLength: 20 }), pairs => {
-      expect(roundTrip(dictionary(pairs)).rebuilt.entries).toEqual(pairs);
+      const { rebuilt } = roundTrip(dictionary(pairs, mutable, sealed));
+      // Mutable dictionary storage enumerates numeric keys first.
+      expect(rebuilt.entries).toEqual(mutable ? Object.entries(Object.fromEntries(pairs)) : pairs);
+      expect(rebuilt.$pyretValue).toEqual({ kind: 'string-dict', mutable, sealed });
     }), { seed: 598, numRuns: 100 });
   });
 });

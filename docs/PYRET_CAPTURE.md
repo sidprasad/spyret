@@ -5,8 +5,8 @@ runtime. It needs neither the Spyret compiler extension, a REPL evaluator, a
 display skeleton, nor a browser. The entry ships CommonJS, ESM, and an IIFE
 (`dist/spyret.global.js`, global `Spyret`).
 
-For the atoms and relations produced for each value kind, including lists,
-constructors, and tables, see [Pyret relationalization rules](PYRET_RELATIONALIZATION.md).
+For per-construct forward and reverse rules, see
+[Pyret relationalization and reification](PYRET_RELATIONALIZATION.md).
 
 ```js
 import {
@@ -125,6 +125,9 @@ npm test
 # In the selected upstream checkout's lang/: npm ci --ignore-scripts && make phaseA
 node scripts/check-pyret-capture.mjs /path/to/pyret/lang runtime-report.json
 node scripts/check-pyret-capture-program.mjs /path/to/pyret/lang program-report.json
+npm run test:spytial -- /path/to/pyret/lang
+REIFY_SEED=1 npm run test:pbt -- /path/to/pyret/lang
+REIFY_SEED=2 npm run test:pbt -- /path/to/pyret/lang
 ```
 
 The runtime check constructs real runtime/library values, transports 23 roots to
@@ -135,6 +138,10 @@ with different field orders, a reference cycle, an `_output` that throws, and
 shared dictionary/table contents. The CI workflow pins and builds upstream and
 uploads both reports. These checks establish structural capture, not arbitrary
 executable reconstruction or a migration of the IDE's display extension.
+
+By default, each `test:pbt` seed checks 12 examples per construct family, 100 mixed
+values and 20 generated datatype declarations. See the
+[reification contract and round-trip tests](PYRET_RELATIONALIZATION.md#reification-contract).
 
 The capture unit suite also runs 1,000 generated graphs for each of seeds 1 and 2.
 It compares the original and imported graphs with a bijection, checking that

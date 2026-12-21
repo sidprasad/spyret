@@ -15,6 +15,7 @@ const root = path.resolve(process.argv[2]);
 const seed = Number(process.env.REIFY_SEED || 1);
 const runs = Number(process.env.REIFY_FUZZ_RUNS || 100);
 if (!Number.isInteger(seed) || !Number.isSafeInteger(runs) || runs < 1) throw new Error('Invalid seed/run count');
+const constructRuns = Math.min(runs, 12);
 const output = fs.mkdtempSync(path.join(os.tmpdir(), 'spyret-pbt-'));
 fs.symlinkSync(path.join(root, 'node_modules'), path.join(output, 'node_modules'), 'dir');
 const builtins = path.join(output, 'builtins');
@@ -57,7 +58,7 @@ function run(source, name, checkMode) {
     throw error;
   }
 }
-function group(cases, prelude) {
+function group(cases, prelude, families = []) {
   const id = groupId++;
   fs.writeFileSync(records, '');
   run('import capture-test as Capture\n' + prelude + '\n' + cases.map((expr, i) =>
@@ -74,13 +75,19 @@ function group(cases, prelude) {
     assert.equal(typeof globalThis.requirejs, 'undefined');
     let input = ''; for await (const chunk of process.stdin) input += chunk;
     const sources = JSON.parse(input).map(snapshot => {
+      snapshot.datum.atoms.reverse();
+      snapshot.datum.relations.reverse();
+      for (const relation of snapshot.datum.relations) relation.tuples.reverse();
       const { instance, snapshot: s } = importPyretCapture(snapshot);
       return pyretCaptureSource(instance, s.roots[0].atomId);
     });
     process.stdout.write(JSON.stringify(sources));
   `], { input: JSON.stringify(rows.map(r => r.snapshot)), encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 }));
   // Declarations and expected strings enter only after source reconstruction.
-  const checks = sources.map((source, i) => `torepr(${source}) is ${replit(new PyretDataInstance(rows[i].repr))}`);
+  const checks = sources.map((source, i) => {
+    const label = families[i] ? `# ${families[i]}\n` : '';
+    return `${label}torepr(${source}) is ${replit(new PyretDataInstance(rows[i].repr))}`;
+  });
   const log = run(prelude + '\ncheck "portable capture inspection":\n' + checks.join('\n') + '\nend\n', `decoder-${id}`, true);
   assert.ok(log.includes(`all ${checks.length} tests passed`) || (checks.length === 1 && log.includes('your test passed')),
     `Pyret checks failed: ${output}/decoder-${id}.log\n${log}`);
@@ -94,13 +101,23 @@ try {
   for (const prelude of new Set(fixed.map(row => row.prelude))) group(fixed.filter(row => row.prelude === prelude).map(row => row.expr), prelude);
   // Batch compilation keeps the test independent of an interactive evaluator.
   // fast-check still shrinks generated values within a failing batch.
-  await fc.assert(fc.asyncProperty(fc.array(values.arbitraries(fc).value, { minLength: runs, maxLength: runs }),
+  const { value, perConstruct } = values.arbitraries(fc);
+  const constructBatches = Object.fromEntries(Object.entries(perConstruct).map(([name, arbitrary]) =>
+    [name, fc.array(arbitrary, { minLength: constructRuns, maxLength: constructRuns })]));
+  await fc.assert(fc.asyncProperty(fc.record(constructBatches), async batches => {
+    const cases = Object.values(batches).flat();
+    const families = Object.entries(batches).flatMap(([kind, expressions]) =>
+      expressions.map((_, i) => `${kind}/${i + 1}`));
+    group(cases, values.PRELUDE, families);
+  }), { numRuns: 1, seed, verbose: true });
+  await fc.assert(fc.asyncProperty(fc.array(value, { minLength: runs, maxLength: runs }),
     async expressions => group(expressions, values.PRELUDE)), { numRuns: 1, seed, verbose: true });
   const schema = constructors.schemaArbitrary(fc).chain(s => s.value.map(expr => ({ prelude: s.prelude, expressions: [...s.witnesses, expr] })));
   await fc.assert(fc.asyncProperty(fc.array(schema, { minLength: 20, maxLength: 20 }), async schemas => {
     for (const s of schemas) group(s.expressions, s.prelude);
   }), { numRuns: 1, seed, verbose: true });
-  const report = { seed, generatedValues: runs, generatedDeclarations: 20, checks: checked,
+  const generatedByConstruct = Object.fromEntries(Object.keys(perConstruct).map(kind => [kind, constructRuns]));
+  const report = { seed, generatedByConstruct, generatedValues: runs, generatedDeclarations: 20, checks: checked,
     upstreamRevision: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), groups: evidence };
   if (process.argv[3]) fs.writeFileSync(process.argv[3], JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));

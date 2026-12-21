@@ -1,40 +1,10 @@
 'use strict';
 
 /**
- * Pyret instance of the cross-language reify evaluation (see the reify-eval
- * repository, which sits beside this checkout in spytial-org).
- *
- * One question, asked once per host language: does the Spytial datum say
- * enough to reproduce the language's own inspection output for a value? In
- * Pyret the chosen textual inspection output is `torepr`, and the
- * two paths compared are
- *
- *   value -- torepr ------------------------------------------------> string
- *   value -- PyretDataInstance -> JSON -> isolated decoder -------> string
- *
- * Both suites use ../pyret-round-trip/harness: the live value goes directly
- * through the working relationalizer, then default JSON normalization and
- * cache-independent reification in a separate page. PRELUDE is loaded only
- * AFTER reification, to evaluate the completed expression. No field schema,
- * primitive adapter, original value or inspection string reaches the reifier.
- *
- * Every in-scope row has the same desired outcome: exact inspection fidelity.
- * Implementation status controls only when its assertion runs in normal CI:
- *
- *   supported    -- enabled regression; must round-trip exactly.
- *   pending      -- executable desired-behavior test for a known gap. Run with
- *                   REIFY_INCLUDE_PENDING=1 while implementing support.
- *   out-of-scope -- torepr is not a function of the value alone; not a promise.
- *
- * Scope: reify prints constructors by their bare variant name ($name carries no
- * module), so the prelude that evaluates the reify string must bind the
- * constructors unqualified; built-in modules are therefore `include`d.
- *
- * Note on mechanism: the runtime hands spytial-core raw values
- * ({dict, brands, $name}), not value skeletons. Plain data variants never
- * build a skeleton (torepr prints them from $constructor.$fieldNames); a
- * value's `_output` skeleton is consulted by torepr on both paths, not by
- * the importer.
+ * Source fixtures for the standard-Pyret inspection round trip. The producer
+ * captures each evaluated value and observes its torepr. A fresh consumer
+ * receives only the snapshot. The prelude binds the declarations when Pyret
+ * runs the emitted source and compares the two inspection strings.
  */
 
 const PRELUDE = `
@@ -203,10 +173,13 @@ ROWS.push(
 /** Bounded recursive source values. Pyret computes both inspection strings. */
 function arbitraries(fc) {
   const int = fc.integer({ min: -999, max: 999 }).map(String);
+  const bigInteger = fc.tuple(fc.boolean(), fc.bigInt({ min: 10n ** 20n, max: 10n ** 32n }))
+    .map(([negative, magnitude]) => String(negative ? -magnitude : magnitude));
   const rational = fc.tuple(fc.integer({ min: -99, max: 99 }), fc.integer({ min: 2, max: 99 }))
-    .map(([n, d]) => `${n}/${d}`);
-  const number = fc.oneof(int, rational, fc.constantFrom('~1.5', '~-2.75',
-    '123456789012345678901234567890', '-123456789012345678901234567890'));
+    .map(([whole, denominator]) => `${whole * denominator + 1}/${denominator}`);
+  const rough = fc.integer({ min: -999, max: 999 }).map(n => `~${n / 4}`);
+  const number = fc.oneof(int, rational, bigInteger, rough);
+  const boolean = fc.boolean().map(String);
   const strChar = fc.constantFrom(...'abcxyzABC 019_-.,:;!?'.split(''), '\\n', '\\t', '\\"', '\\\\');
   const str = fc.array(strChar, { maxLength: 6 }).map(cs => '"' + cs.join('') + '"');
   const atom = fc.oneof(number, str, fc.constantFrom('true', 'false', 'nothing', 'leaf', 'none', '{}', '[raw-array: ]', '[list: ]'));
@@ -229,15 +202,50 @@ function arbitraries(fc) {
     repeated: tie('value').map(v => `[raw-array: ${v}, ${v}]`),
     shared: tie('value').map(v => `block:\n  shared-value = box(${v})\n  {a: shared-value, b: [raw-array: shared-value, shared-value]}\nend`),
     dictionary: fc.tuple(tie('value'), tie('value')).map(([a, b]) => `[string-dict: "a", ${a}, "b", ${b}]`),
-  })).value;
-  const set = fc.tuple(fc.constantFrom('list-set', 'tree-set'), fc.array(int, { maxLength: 5 }))
-    .map(([kind, xs]) => `[${kind}: ${xs.join(', ')}]`);
+  }));
+  const set = kind => fc.array(int, { maxLength: 5 })
+    .map(xs => `[${kind}: ${xs.join(', ')}]`);
   // Initialized, unrestricted PRefs owned by mutable constructor fields; rings
   // have one to four nodes. Direct raw-array cycles are outside this subset.
   const cycle = fc.integer({ min: 1, max: 4 }).map(n => 'block:\n' +
     Array.from({ length: n }, (_, i) => `c${i} = cell(nothing)`).join('\n') + '\n' +
     Array.from({ length: n }, (_, i) => `c${i}!{next: c${(i + 1) % n}}`).join('\n') + '\nc0\nend');
-  return { value: fc.oneof({ weight: 8, arbitrary: recursive }, { weight: 1, arbitrary: set }, { weight: 1, arbitrary: cycle }) };
+  const inPair = literal => fc.tuple(recursive.value, fc.boolean())
+    .map(([value, first]) => first ? `pair(${literal}, ${value})` : `pair(${value}, ${literal})`);
+  const dictEntries = fc.uniqueArray(fc.tuple(str, recursive.value), { selector: ([key]) => key, maxLength: 4 });
+  const dictionary = kind => dictEntries.map(entries => `[${kind}: ${entries.flat().join(', ')}]`);
+  const mutableDictionary = dictionary('mutable-string-dict');
+  const table = fc.integer({ min: 1, max: 4 }).chain(width => {
+    const row = fc.array(recursive.value, { minLength: width, maxLength: width });
+    return fc.tuple(row, fc.array(row, { maxLength: 3 })).map(([repeated, rows]) =>
+      `table: ${['z', 'a', 'middle', 'b'].slice(0, width).join(', ')}\n` +
+      [repeated, ...rows, repeated].map(cells => `row: ${cells.join(', ')}`).join('\n') + '\nend');
+  });
+  const perConstruct = {
+    integer: int, bignum: bigInteger, rational, roughnum: rough, string: str, boolean,
+    nothing: inPair('nothing'),
+    constructor: recursive.point,
+    singleton: inPair('leaf'),
+    nullary: inPair('zero()'),
+    list: recursive.list,
+    option: recursive.value.map(value => `pair(some(${value}), none)`),
+    either: fc.tuple(recursive.value, recursive.value).map(([a, b]) => `pair(left(${a}), right(${b}))`),
+    'list-set': set('list-set'),
+    'tree-set': set('tree-set'),
+    tuple: fc.array(recursive.value, { minLength: 2, maxLength: 4 }).map(xs => `{${xs.join('; ')}}`),
+    'raw-array': recursive.array,
+    object: fc.tuple(recursive.value, recursive.value).map(([a, b]) => `{z: ${a}, a: ${b}}`),
+    dictionary: dictionary('string-dict'),
+    'mutable-dictionary': mutableDictionary,
+    'sealed-dictionary': mutableDictionary.map(expr => `${expr}.seal()`),
+    table,
+    reference: recursive.value.map(value => `cell(${value})`),
+    'reference-cycle': cycle,
+  };
+  const value = fc.oneof({ weight: 8, arbitrary: recursive.value },
+    { weight: 1, arbitrary: fc.oneof(perConstruct['list-set'], perConstruct['tree-set']) },
+    { weight: 1, arbitrary: cycle });
+  return { value, perConstruct };
 }
 
 module.exports = { PRELUDE, ROWS, arbitraries };

@@ -1,11 +1,12 @@
-# Pyret relationalization rules
+# Pyret relationalization and reification
 
 Spyret turns Pyret values into an `IDataInstance` by representing values as
 atoms and their structure as relations between atoms. Constructor variants
-determine atom types; constructor fields determine relations. This document
-characterizes the encoding used by `toDataInstance(value, runtime)` and the
-portable `capturePyret` API. See [Portable Pyret capture](PYRET_CAPTURE.md) for
-API usage and the snapshot format.
+determine atom types, and constructor fields determine relations.
+**Relationalization** is the forward conversion used by
+`toDataInstance(value, runtime)` and `capturePyret`. **Reification**
+reconstructs the observed structure from that datum. See [Portable Pyret
+capture](PYRET_CAPTURE.md) for API usage and the snapshot format.
 
 ## Atoms and relations
 
@@ -14,27 +15,26 @@ a name, a positional type signature, and a set of tuples containing atom IDs.
 The notation `f(a, b)` below means that the relation named `f` contains the tuple
 `(a, b)`. It is schematic notation, not Pyret source or a query expression.
 
-Let `A(v)` denote the atom representing value `v`. Nested values follow the same
-rules recursively. Positions are zero-based `Index` atoms, separate from
-ordinary `Number` atoms; the same position atom is reused across containers.
+Nested values follow the same rules recursively. Positions are zero-based
+`Index` atoms. One position atom can serve multiple containers and is
+distinct from the corresponding `Number`.
 
-| Pyret value | Representing atom | Structural relations |
+## Value rules
+
+| Pyret construct | Forward | Reverse |
 | --- | --- | --- |
-| Number, string, boolean | `Number`, `String`, or `Boolean`, labeled with the value | None |
-| `nothing` | `Nothing` | None |
-| Constructor application `C(v1, ..., vn)` | An atom typed by constructor `C` | For each declared field `fi`, a binary tuple `fi(A(v), A(vi))` |
-| Singleton variant such as `empty` | An atom typed by that constructor | No field tuples |
-| Zero-argument constructor application `C()` | An atom typed by `C` | Unary `nullary-constructor(A(v))` |
-| List | Ordinary `link` and `empty` constructor atoms | Binary `first(link, value)` and `rest(link, tail)` |
-| Tuple or raw array | `Tuple` or `RawArray` | Ternary `element(container, index, value)` |
-| Ordinary object | `Object` | For each field `f`, a ternary tuple `f(object, fieldPosition, value)` |
-| String dictionary | `StringDict` or `MutableStringDict` | `entry(dictionary, index, key, value)`; unary `sealed(dictionary)` when applicable |
-| Table | `Table` | `column(table, index, name)` and `row(table, rowIndex, cell1, ..., cellN)` |
-| Mutable reference | `Reference` | `target(reference, value)` and, for the supported unrestricted references, unary `unrestricted(reference)` |
-
-Primitive labels preserve string content and boolean values. Numeric labels
-preserve exact integer and rational values, and distinguish rough numbers from
-exact numbers, including rough negative zero.
+| Number, string, boolean | A typed atom whose label carries the scalar value | Decode by atom type. Numbers preserve exact integers, exact rationals, and rough numbers, including rough negative zero. |
+| `nothing` | A `Nothing` atom | Recover the singleton from its type. |
+| Nonempty constructor application | A nominal constructor atom with a binary tuple `f(owner, value)` per declared field. A mutable slot also contributes `mutable-field(owner, position)`. | Recover the variant from the atom type. Recover field order from relation IDs and mutability from the slot facts. |
+| Singleton variant | A nominal constructor atom with no field or nullary facts | Recover a singleton. |
+| Zero-argument application | A nominal constructor atom with `nullary-constructor(owner)` | Recover a zero-argument application. |
+| List, option, either | Ordinary constructor atoms and field tuples, including `first(link, value)` and `rest(link, tail)` for lists | Rebuild the observed constructor graph. |
+| List-backed or tree-backed set | Ordinary wrapper and backing list or tree constructors | Recover the backing structure, including tree fields such as heights. |
+| Tuple or raw array | A `Tuple` or `RawArray` atom and `element(container, index, value)` tuples | Choose the container kind from the type and fill its indexed slots. |
+| Ordinary object | An `Object` atom and `f(owner, index, value)` per observed field `f` | Recover field names from relation names and field order from index atoms. |
+| String dictionary | A `StringDict` or `MutableStringDict` atom, `entry(dictionary, index, key, value)` tuples, and `sealed(dictionary)` when applicable | Recover kind, key/value pairs in observed order, and sealed state. |
+| Table | A `Table` atom with `column(table, index, name)` and `row(table, index, cell1, ..., cellN)` tuples | Recover headers and rows in order. Tuple columns give cell positions, and row indices distinguish duplicate rows. |
+| Mutable reference | A `Reference` atom with `target(reference, value)` and `unrestricted(reference)` for a supported cell | Allocate a cell with its own identity, then follow `target` to recover its state. |
 
 ## Inductive datatypes
 
@@ -157,6 +157,55 @@ Root names and optional observation metadata are stored separately from the
 datum as root-name-to-atom mappings. They do not become structural relations.
 Atom IDs are references, not binding names. Constructor identities are fresh
 for each capture and are not stable declaration IDs across captures.
+
+## Reification contract
+
+For supported Pyret values, `importPyretCapture` reads the serialized datum
+and explicit root IDs and returns a synthetic value graph. A successful round
+trip preserves the kind and content of every observed value, declared field
+order, indexed occurrences, and object identity up to a graph isomorphism.
+The same reconstructed object serves every reference to one atom, including
+references from different roots. Constructor and field identities come from
+the datum. Composite display labels are for presentation.
+
+```text
+R-struct:   observedGraph(roots) ≅ importPyretCapture(snapshot).values
+R-inspect:  torepr(v) = torepr(evaluate(pyretCaptureSource(instance, rootId), declarations))
+```
+
+The snapshot has been serialized to JSON and parsed again. The instance and
+root ID come from that snapshot. The isomorphism preserves the selected roots,
+sharing and cycles, and the distinction between nominal constructor
+identities. Producer caches, relation enumeration order, and the original
+runtime are unnecessary.
+
+`R-inspect` applies to the subset with an expressible source preview and
+compatible declarations in scope. `pyretCaptureSource` emits an expression
+from the datum. Pyret runs that expression and computes its own inspection
+string. For example, structural reification can restore a raw array that
+directly contains itself, while source emission rejects that cycle. Source
+emission also rejects ambiguous same-named constructors. Two set values can
+print identically even when their backing trees differ, so inspection
+equality alone cannot establish structural fidelity.
+
+### Round-trip tests
+
+- **Per construct.** Each seed builds and runs a batch of source expressions
+  with a guaranteed count for each of 24 construct families. This covers
+  scalar representations, singleton and nullary values, constructors and
+  collections, mutable and sealed dictionaries, tables, and reference cycles.
+  A fresh process receives only JSON snapshots, reverses record order, and
+  emits source. The running Pyret program compares its `torepr` against the
+  original. See [generators](../tests/fixtures/values.cjs) and
+  [the runner](../scripts/check-pyret-pbt.mjs).
+- **Compositions and declarations.** The same runner also checks recursively
+  mixed values and generated datatype declarations. Every generated
+  declaration has a witness for each variant.
+- **Structural fidelity.** Graph properties compare the input and
+  reconstructed graphs with a bijection. Focused checks cover such cases as
+  table rows and columns, dictionary state, and set backing structure. See
+  [graph tests](../tests/pyret/pyret-capture.test.ts) and
+  [fidelity tests](../tests/pyret).
 
 ## Scope and implementation
 
