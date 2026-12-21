@@ -6,7 +6,7 @@ for Spytial constraints and directives. Each constructor returns an
 `S.SpytialRule`; put rules in an ordinary Pyret list. `S.diagram(value)` finds
 `_spytial` hooks on reachable values, collects their rules, and displays the
 diagram. See [layout hooks](SPYTIAL_HOOKS.md) for the hook contract and
-[the README](../README.md#pyret-import-describe-display) for the CPO import.
+[the CPO import instructions](BROWSER_LIBRARY.md#import-a-published-version-in-cpo).
 This page describes the upcoming 0.4.0 API. Every rule takes one record containing
 its required fields and any optional fields you need. Earlier wrappers use
 positional arguments, separate `-with` constructors, or `.with-*` chains;
